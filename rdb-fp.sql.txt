@@ -1,0 +1,94 @@
+CREATE SCHEMA pandemic;
+USE pandemic;
+
+
+
+
+
+USE pandemic;
+
+-- 2.1. Создаем справочник стран
+CREATE TABLE entities (
+    entity_id INT AUTO_INCREMENT PRIMARY KEY,
+    entity_name VARCHAR(255),
+    entity_code VARCHAR(10)
+);
+
+-- 2.2. Наполняем справочник
+INSERT INTO entities (entity_name, entity_code)
+SELECT DISTINCT Entity, Code FROM infectious_cases;
+
+-- 2.3. Создаем нормализованную таблицу (цифры + ID страны)
+CREATE TABLE infectious_cases_norm AS
+SELECT 
+    e.entity_id,
+    ic.* FROM infectious_cases ic
+JOIN entities e ON ic.Entity = e.entity_name 
+    AND (ic.Code = e.entity_code OR (ic.Code IS NULL AND e.entity_code IS NULL));
+
+-- 2.4. Удаляем из новой таблицы лишние текстовые колонки, которые мы вынесли в entities
+ALTER TABLE infectious_cases_norm DROP COLUMN Entity, DROP COLUMN Code;
+
+-- 2.5. Проверка для ментора
+SELECT COUNT(*) FROM infectious_cases;
+
+
+
+
+
+
+USE pandemic;
+
+SELECT 
+    entity_id,
+    AVG(CAST(NULLIF(Number_rabies, '') AS DECIMAL(10,4))) AS avg_rabies,
+    MIN(CAST(NULLIF(Number_rabies, '') AS DECIMAL(10,4))) AS min_rabies,
+    MAX(CAST(NULLIF(Number_rabies, '') AS DECIMAL(10,4))) AS max_rabies,
+    SUM(CAST(NULLIF(Number_rabies, '') AS DECIMAL(10,4))) AS sum_rabies
+FROM infectious_cases_norm
+WHERE Number_rabies IS NOT NULL AND Number_rabies != ''
+GROUP BY entity_id
+ORDER BY avg_rabies DESC
+LIMIT 10;
+
+
+USE pandemic;
+
+SELECT 
+    Year,
+    STR_TO_DATE(CONCAT(Year, '-01-01'), '%Y-%m-%d') AS first_jan_date,
+    CURDATE() AS current_date_val,
+    TIMESTAMPDIFF(YEAR, STR_TO_DATE(CONCAT(Year, '-01-01'), '%Y-%m-%d'), CURDATE()) AS year_difference
+FROM infectious_cases_norm
+GROUP BY Year; -- группируем, чтобы увидеть результат для каждого уникального года
+
+
+
+
+
+USE pandemic;
+
+-- Видаляємо функцію, якщо вона вже була створена раніше
+DROP FUNCTION IF EXISTS GetYearDiff;
+
+DELIMITER //
+
+CREATE FUNCTION GetYearDiff(target_year INT) 
+RETURNS INT
+DETERMINISTIC
+BEGIN
+    DECLARE diff INT;
+    -- Логіка така ж, як була у 4-му завданні
+    SET diff = TIMESTAMPDIFF(YEAR, STR_TO_DATE(CONCAT(target_year, '-01-01'), '%Y-%m-%d'), CURDATE());
+    RETURN diff;
+END //
+
+DELIMITER ;
+
+-- Тепер перевіримо, як вона працює на наших даних
+SELECT 
+    Year, 
+    GetYearDiff(Year) AS calculated_diff
+FROM infectious_cases_norm
+GROUP BY Year;
+
